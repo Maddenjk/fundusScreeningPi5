@@ -25,7 +25,9 @@ tprmob = [[],[],[],[],[]]
 roc_aucswi= [0,0,0,0,0]
 roc_aucmob = [0,0,0,0,0]
 
-def thresholdModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, momentum = 0, run = 1, layers_removed= 0):
+def thresholdModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, momentum = 0, run = 1, layers_removed= 0,
+               isDistribution = False,
+               train_dist = .7, timestampString):
     global max_Youden
     global max_thresh
     global max_sensitivity
@@ -54,8 +56,11 @@ def thresholdModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15
     current_epoch = 0
     image_count = 0
     correct_results = 0
-
-    PATH = './modelManipMobile'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+'.pth'
+    
+    if isDistribution:
+        PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+timestampString+'.pth'
+    else:
+        PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+timestampString+'.pth'
     if model_type == "mobilenet_v3_small":
         model  = mobilenet_v3_small(weights=MobileNet_V3_Small_Weights.DEFAULT)
         outputamount = 576
@@ -108,6 +113,12 @@ def thresholdModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15
     if model_type == "swin_v2_t":
         model  = swin_v2_t(weights=Swin_V2_T_Weights.DEFAULT)
         model.head = nn.Linear(model.head.in_features, 2)
+        
+    if model_type == "resnet50":
+        model  = resnet50(weights=ResNet50_Weights.DEFAULT)
+        num_ftrs = model.fc.in_features
+        model.fc = nn.Linear(num_ftrs, 2)
+        
         
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = model.to(device)
@@ -162,7 +173,7 @@ def thresholdModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15
         print("sensitivity", sensitivity_at_specificity)
         print("specificity", actual_specificity)
         
-        with open("thresholdsManipMobile.txt", "a") as file:
+        with open("thresholds.txt", "a") as file:
             print("Run ",run, file=file)
             print("Layers Removed", layers_removed, file=file)
             print(" ",file=file)

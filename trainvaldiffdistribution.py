@@ -51,6 +51,7 @@ def trainModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, we
     ])
 
 
+#     These are just the training folder files and the validation files added together
     fullset = datasets.ImageFolder(root='RefugeTrainVal', transform=transformer)
     focused_dataset = datasets.ImageFolder(root='focusedtrainvalimages', transform=transformTraining)
     fullSetAug = datasets.ImageFolder(root='RefugeTrainVal', transform=transformTraining)   

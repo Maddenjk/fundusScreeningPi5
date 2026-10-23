@@ -20,7 +20,9 @@ tprmob = [[],[],[],[],[]]
 roc_aucmob= [0,0,0,0,0]
 roc_aucmob = [0,0,0,0,0]
 
-def testModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, momentum = 0, run = 1, layers_removed=0):
+def testModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, momentum = 0, run = 1, layers_removed=0,
+               isDistribution = False,
+               train_dist = .7):
     imagesize = 224
     global fprmob
     global tprmob
@@ -40,7 +42,11 @@ def testModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, mom
     testLoader = DataLoader(testSet,batch_size=batch_size, shuffle=False)
     
 
-    PATH = './modelManipMobile'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+'.pth'
+    if isDistribution:
+        PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+'.pth'
+    else:
+        PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+'.pth'
+        
     if model_type == "mobilenet_v3_small":
         model  = mobilenet_v3_small(weights=MobileNet_V3_Small_Weights.DEFAULT)
         outputamount = 576
@@ -93,7 +99,11 @@ def testModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, mom
     if model_type == "swin_v2_t":
         model  = swin_v2_t(weights=Swin_V2_T_Weights.DEFAULT)
         model.head = nn.Linear(model.head.in_features, 2)
-        
+
+    if model_type == "resnet50":
+        model  = resnet50(weights=ResNet50_Weights.DEFAULT)
+        num_ftrs = model.fc.in_features
+        model.fc = nn.Linear(num_ftrs, 2) 
         
     model.load_state_dict(torch.load(PATH, weights_only=True)) 
 
@@ -145,7 +155,10 @@ def testModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, mom
             disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=["Glaucoma", "Non-Glaucoma"])
             disp.plot()
             plt.tight_layout()
-            plt.savefig("chalconmobman"+str(run)+str(layers_removed)+".png", dpi=300)
+            if isDistribution:
+                plt.savefig("chalcon"+"Run"+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+".png", dpi=300)
+            else:
+                plt.savefig("chalcon"+"Run"+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+".png", dpi=300)
             plt.close()
         print(" ")
         print("layers removed", layers_removed)
@@ -172,7 +185,7 @@ def testModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, mom
 
         print("AUC", roc_auc)
 
-        with open("testingResultschalmanipMobile.txt", "a") as file:
+        with open("testingResultsChallenge.txt", "a") as file:
             print("Run ",run, file=file)
             print("Layers removed", layers_removed, file=file)
             print(" ",file=file)
@@ -195,7 +208,7 @@ def testModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, mom
             print(" ", file=file)
 
 
-with open("testingResultschalmanipMobile.txt", "a") as file:
+with open("testingResultsChallenge.txt", "a") as file:
     print("testing", file=file)
     
 testModel("AdamW", "resnetv2_50x1_bit", 60, 32, 0.0001, 0.04982437193393707, run =1, layers_removed=0)

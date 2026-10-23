@@ -3,10 +3,11 @@ import timm
 from torchvision.models import mobilenet_v3_small, MobileNet_V3_Small_Weights, swin_v2_t, Swin_V2_T_Weights, resnet50, ResNet50_Weights 
 from torchvision.transforms import v2
 from torchvision import datasets
-from torch.utils.data import DataLoader, WeightedRandomSampler
+from torch.utils.data import DataLoader, WeightedRandomSampler, Subset
 import torch.nn as nn
 import numpy as np
 from sklearn.metrics import f1_score, confusion_matrix, roc_auc_score, classification_report, average_precision_score
+from sklearn.model_selection import train_test_split
 from datetime import datetime
 from time import perf_counter
 from matplotlib import pyplot as plt
@@ -17,13 +18,25 @@ from torchinfo import summary
 min_valid_loss = np.inf
 counter_limit = 10
 
-def trainModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, weight_decay = .01, momentum = 0, run = 1, layers_removed = 0):
-    with open("trainingResultsManipMobile.txt", "a") as file:
+def trainModel(op_type,
+               model_type,
+               epochs, batch_size,
+               lr,
+               threshold = 0.15,
+               weight_decay = .01,
+               momentum = 0,
+               run = 1,
+               layers_removed = 0,
+               isDistribution = False,
+               train_dist = .7,
+               timestampString = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")):
+    
+    with open("trainingResults.txt", "a") as file:
         print("run" + str(run), file=file)
         print("layers removed", layers_removed, file=file)
         current_datetime = datetime.now()
         print(" ", file=file)
-        print(current_datetime, file=file)
+        print(timestampString, file=file)
 
     global min_valid_loss
     global counter_limit
@@ -49,13 +62,39 @@ def trainModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, we
         v2.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
     ])
 
-
-    trainingSet1 = datasets.ImageFolder(root='REFUGE-Training400/Training400', transform=transformTraining)
-    focused_dataset1 = datasets.ImageFolder(root='focusedImages', transform=transformTraining)
-
-    labels = []
-    labels.extend(focused_dataset1.targets)
-    labels.extend(trainingSet1.targets)
+    if isDistribution:
+        fullset = datasets.ImageFolder(root='RefugeTrainVal', transform=transformer)
+        focused_dataset = datasets.ImageFolder(root='focusedtrainvalimages', transform=transformTraining)
+        fullSetAug = datasets.ImageFolder(root='RefugeTrainVal', transform=transformTraining)   
+        
+        
+        targets = fullset.targets
+        focusedtargets = focused_dataset.targets
+        
+        trainindices, valindices = train_test_split(
+            range(len(fullset)),
+            test_size =1-train_dist,
+            stratify = targets,
+            random_state = 55)
+        
+        trainset = Subset(fullSetAug, trainindices)
+        trainsetfocus = Subset(focused_dataset, trainindices)
+        trainingSet = torch.utils.data.ConcatDataset([trainsetfocus,trainset])
+        
+        validSet = Subset(fullset, valindices)
+        
+        labels = []
+        labels.extend(torch.tensor(focusedtargets)[trainset.indices])
+        labels.extend(torch.tensor(targets)[trainsetfocus.indices])
+    else:
+        trainingSet1 = datasets.ImageFolder(root='REFUGE-Training400/Training400', transform=transformTraining)
+        focused_dataset1 = datasets.ImageFolder(root='focusedImages', transform=transformTraining)
+        trainingSet = torch.utils.data.ConcatDataset([focused_dataset1,trainingSet1])
+        labels = []
+        labels.extend(focused_dataset1.targets)
+        labels.extend(trainingSet1.targets)
+        
+        validSet = datasets.ImageFolder(root='REFUGE-Validation400/REFUGE-Validation400', transform=transformer)
 
     label_counts = np.bincount(labels)
 
@@ -78,10 +117,7 @@ def trainModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, we
 
     sampler = WeightedRandomSampler(weights,len(weights), True)
 
-    trainingSet = torch.utils.data.ConcatDataset([focused_dataset1,trainingSet1])
     trainLoader = DataLoader(trainingSet, batch_size=batch_size, sampler=sampler)
-
-    validSet = datasets.ImageFolder(root='REFUGE-Validation400/REFUGE-Validation400', transform=transformer)
     validLoader = DataLoader(validSet,batch_size=batch_size, shuffle=False)
 
     if model_type == "mobilenet_v3_small":
@@ -179,7 +215,10 @@ def trainModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, we
     correct_results2 = 0
     counter = 0
     min_valid_loss= np.inf
-    PATH = './modelManipMobile'+str(run)+'remove'+str(layers_removed)+model_type+str(lr)+'.pth'
+    if isDistribution:
+        PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+timestampString+'.pth'
+    else:
+        PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+timestampString+'.pth'
 
     for epoch in range(epochs):
             preditems =[]
@@ -327,6 +366,8 @@ def trainModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, we
         tn, fp, fn, tp = confusion_matrix(labelitems,preditems).ravel()
         print(" ")
         print("Layers Removed", layers_removed)
+        if isDistribution:
+            print("Training Distribution", train_dist*100, "%")
         print("Type", op_type, "Model Type", model_type, "Batch Size", batch_size, "Epochs",epochs, "Lr", lr, "momentum", momentum)
         print("Training time", end_time-start_time)
 
@@ -344,9 +385,11 @@ def trainModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, we
 
         print("AUC", roc_auc)
 
-        with open("trainingResultsManipMobile.txt", "a") as file:
+        with open("trainingResults.txt", "a") as file:
             print(" ",file=file)
             print("threshold", threshold, file=file)
+            if isDistribution:
+                print("Training Distribution", train_dist*100, "%", file=file)
             print(f"Total Parameters: {model_info.total_params:,}", file=file)
             print("Type", op_type, "Model Type", model_type, "Batch Size", batch_size, "Epochs",epochs, "Lr", lr, "momentum", momentum, file=file)
             print("Training time: ", end_time-start_time, file=file)
@@ -367,10 +410,8 @@ def trainModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, we
     plt.figure(figsize=(5,3))
     plt.plot(range(1,current_epoch+1), training_losses[0:current_epoch])
     plt.plot(range(1,current_epoch+1), validation_losses[0:current_epoch])
-    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     figure_file_name = (
-    f"{timestamp}"
-    f"Manip-Mobile"
+    f"{timestampString}"
     f"_mdl-{model_type}"
     f"_opt-{op_type}"
     f"_bs{batch_size}"
@@ -382,12 +423,11 @@ def trainModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, we
     plt.savefig(f'figures/'+figure_file_name)
     plt.close()    
 
-
-
 # Best model
 # for run in range(1, 6):
 #     trainModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, .5, weight_decay=0.01, run =run, layers_removed=0)
 
-trainModel("AdamW", "resnet50", 60, 32, 0.0001, .5, weight_decay=0.01, run =1, layers_removed=0)
+trainModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, .5, weight_decay=0.01, run =1, layers_removed=0)
+trainModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, .5, weight_decay=0.01, run =1, layers_removed=0, isDistribution = True)
 
 
