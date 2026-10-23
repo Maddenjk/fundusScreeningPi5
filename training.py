@@ -18,6 +18,11 @@ from torchinfo import summary
 min_valid_loss = np.inf
 counter_limit = 10
 
+
+
+
+
+
 def trainModel(op_type,
                model_type,
                epochs, batch_size,
@@ -206,6 +211,12 @@ def trainModel(op_type,
     current_train_loss = 0
     current_valid_loss = 0
     current_epoch = 0
+    curr_label_items = []
+    curr_training_accuracy = 0
+    curr_validation_accuracy = 0
+    curr_pred_items = []
+    curr_pred_scores = []
+    
     training_time = 0
     training_losses = []
     validation_losses =[]
@@ -215,6 +226,7 @@ def trainModel(op_type,
     correct_results2 = 0
     counter = 0
     min_valid_loss= np.inf
+    extra_time = 0
     if isDistribution:
         PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+timestampString+'.pth'
     else:
@@ -273,7 +285,9 @@ def trainModel(op_type,
                     
                     cross_entropy_loss2 = loss_function(outputs2, labels2)
                     valid_loss += cross_entropy_loss2.item()
-
+                    
+                    
+                    
                     batch_image_count2 = len(images2)
                     image_count2 +=batch_image_count2
                     probability2 = torch.softmax(outputs2, dim=1)
@@ -283,7 +297,7 @@ def trainModel(op_type,
                     preditems.extend(predicted2.cpu().numpy())
                     labelitems.extend(labels2.cpu().numpy())
                     predscores.extend(probability_glaucoma2.detach().cpu().numpy())
-
+            
             training_accuracy = correct_results/image_count 
             validation_accuracy = correct_results2/image_count2
             labelbin = (np.array(labelitems) == 0).astype(int)
@@ -298,113 +312,63 @@ def trainModel(op_type,
                 current_train_loss = running_loss
                 current_valid_loss = valid_loss
                 current_epoch = epoch+1
-                torch.save(model.state_dict(), PATH)
+                
+                curr_label_items = labelitems
+                curr_training_accuracy = training_accuracy
+                curr_validation_accuracy = validation_accuracy
+                curr_pred_items = preditems
+                curr_pred_scores = predscores
+#                 torch.save(model.state_dict(), PATH)
  
 
 
     end_time = perf_counter()
-    model.load_state_dict(torch.load(PATH, weights_only=True))
 
-    model.eval() 
-    image_count = 0
-    correct_results = 0
-    with torch.no_grad():
-        for i, data in enumerate(trainLoader):
-            images, labels = data
+    labelbin = (np.array(curr_label_items) == 0).astype(int) 
+    roc_auc = roc_auc_score(labelbin, np.array(curr_pred_scores))
+    target_names= ["Glaucoma", "Non-Glaucoma"]
+    tn, fp, fn, tp = confusion_matrix(curr_label_items,curr_pred_items).ravel()
+    print(" ")
+    print("Layers Removed", layers_removed)
+    if isDistribution:
+        print("Training Distribution", train_dist*100, "%")
+    print("Type", op_type, "Model Type", model_type, "Batch Size", batch_size, "Epochs",epochs, "Lr", lr, "momentum", momentum)
+    print("Training time", end_time-start_time)
 
-            images = images.to(device)
-            # The ground truth labels for the images
-            labels = labels.to(device)
+    print(f"Epoch: {current_epoch} Training Accuracy: {curr_training_accuracy:.6f} Validation Accuracy: {curr_validation_accuracy:.6f}, Train Loss: {current_train_loss/len(trainLoader):.6f} , Validation Loss: {current_valid_loss/len(validLoader):.6f}")
+    print(classification_report(curr_label_items, curr_pred_items,target_names=target_names))
 
-            outputs = model(images)
+    print()
+    print("A                Predicted")
+    print("c            Glaucoma Non-Glaucoma")
+    print("t Glaucoma     ", tn, "  ", fp)
+    print("u Non-Glaucoma ", fn, "  ", tp)
+    print("a")
+    print("l")
+    print()
 
-            probability = torch.softmax(outputs, dim=1)
-            probability_glaucoma = probability[:, 0]  
+    print("AUC", roc_auc)
 
-            predicted = torch.where(probability_glaucoma >= threshold,
-                        torch.zeros_like(labels),
-                        torch.ones_like(labels))
-
-            batch_image_count = len(images)
-            image_count +=batch_image_count
-            correct_results += predicted.eq(labels.data.view_as(predicted)).cpu().sum()
-        training_accuracy = correct_results/image_count
-
-    with torch.no_grad():
-        image_count = 0
-        correct_results = 0
-        preditems =[]
-        labelitems = []
-        predscores =[]
-        for i, data in enumerate(validLoader):
-            images, labels = data
-
-            images = images.to(device)
-            # The ground truth labels for the images
-            labels = labels.to(device)
-
-            outputs = model(images)
-            probability = torch.softmax(outputs, dim=1)
-            probability_glaucoma = probability[:, 0]  
-
-            predicted = torch.where(probability_glaucoma >= threshold,
-                        torch.zeros_like(labels),
-                        torch.ones_like(labels))
-
-            batch_image_count = len(images)
-            image_count +=batch_image_count
-            correct_results += predicted.eq(labels.data.view_as(predicted)).cpu().sum()
-            preditems.extend(predicted.cpu().numpy())
-            predscores.extend(probability_glaucoma.detach().cpu().numpy())
-            labelitems.extend(labels.cpu().numpy())
-
-        validation_accuracy = correct_results/image_count
-
-        labelbin = (np.array(labelitems) == 0).astype(int) 
-        roc_auc = roc_auc_score(labelbin, np.array(predscores))
-        target_names= ["Glaucoma", "Non-Glaucoma"]
-        tn, fp, fn, tp = confusion_matrix(labelitems,preditems).ravel()
-        print(" ")
-        print("Layers Removed", layers_removed)
+    with open("trainingResults.txt", "a") as file:
+        print(" ",file=file)
+        print("threshold", threshold, file=file)
         if isDistribution:
-            print("Training Distribution", train_dist*100, "%")
-        print("Type", op_type, "Model Type", model_type, "Batch Size", batch_size, "Epochs",epochs, "Lr", lr, "momentum", momentum)
-        print("Training time", end_time-start_time)
-
-        print(f"Epoch: {current_epoch} Training Accuracy: {training_accuracy:.6f} Validation Accuracy: {validation_accuracy:.6f}, Train Loss: {current_train_loss/len(trainLoader):.6f} , Validation Loss: {current_valid_loss/len(validLoader):.6f}")
-        print(classification_report(labelitems, preditems,target_names=target_names))
-
-        print()
-        print("A                Predicted")
-        print("c            Glaucoma Non-Glaucoma")
-        print("t Glaucoma     ", tn, "  ", fp)
-        print("u Non-Glaucoma ", fn, "  ", tp)
-        print("a")
-        print("l")
-        print()
-
-        print("AUC", roc_auc)
-
-        with open("trainingResults.txt", "a") as file:
-            print(" ",file=file)
-            print("threshold", threshold, file=file)
-            if isDistribution:
-                print("Training Distribution", train_dist*100, "%", file=file)
-            print(f"Total Parameters: {model_info.total_params:,}", file=file)
-            print("Type", op_type, "Model Type", model_type, "Batch Size", batch_size, "Epochs",epochs, "Lr", lr, "momentum", momentum, file=file)
-            print("Training time: ", end_time-start_time, file=file)
-            print(f"Epoch: {current_epoch} Training Accuracy: {training_accuracy:.6f} Validation Accuracy: {validation_accuracy:.6f}, Train Loss: {current_train_loss/len(trainLoader):.6f} , Validation Loss: {current_valid_loss/len(validLoader):.6f}", file=file)
-            print(classification_report(labelitems, preditems,target_names=target_names), file=file)
-            print(" ",file=file)
-            print("A                Predicted", file=file)
-            print("c           Glaucoma Non-Glaucoma ", file=file)
-            print("t Glaucoma     ", tn, "  ", fp, file=file)
-            print("u Non-Glaucoma ",  fn, "  ", tp, file=file)
-            print("a", file=file)
-            print("l", file=file)
-            print(" ",file=file)
-            print("AUC", roc_auc, file=file)
-            print(" ", file=file)
+            print("Training Distribution", train_dist*100, "%", file=file)
+        print(f"Total Parameters: {model_info.total_params:,}", file=file)
+        print("Type", op_type, "Model Type", model_type, "Batch Size", batch_size, "Epochs",epochs, "Lr", lr, "momentum", momentum, file=file)
+        print("Training time: ", end_time-start_time, file=file)
+        print(f"Epoch: {current_epoch} Training Accuracy: {curr_training_accuracy:.6f} Validation Accuracy: {curr_validation_accuracy:.6f}, Train Loss: {current_train_loss/len(trainLoader):.6f} , Validation Loss: {current_valid_loss/len(validLoader):.6f}", file=file)
+        print(classification_report(curr_label_items, curr_pred_items,target_names=target_names), file=file)
+        print(" ",file=file)
+        print("A                Predicted", file=file)
+        print("c           Glaucoma Non-Glaucoma ", file=file)
+        print("t Glaucoma     ", tn, "  ", fp, file=file)
+        print("u Non-Glaucoma ",  fn, "  ", tp, file=file)
+        print("a", file=file)
+        print("l", file=file)
+        print(" ",file=file)
+        print("AUC", roc_auc, file=file)
+        print(" ", file=file)
 
     Path("figures").mkdir(exist_ok=True)
     plt.figure(figsize=(5,3))
@@ -421,13 +385,13 @@ def trainModel(op_type,
     f".png"
     )
     plt.savefig(f'figures/'+figure_file_name)
-    plt.close()    
+    plt.close()
+    
 
 # Best model
 # for run in range(1, 6):
 #     trainModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, .5, weight_decay=0.01, run =run, layers_removed=0)
 
-trainModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, .5, weight_decay=0.01, run =1, layers_removed=0)
-trainModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, .5, weight_decay=0.01, run =1, layers_removed=0, isDistribution = True)
+trainModel("AdamW", "mobilenet_v3_small", 1, 32, 0.0001, .5, weight_decay=0.01, run =1, layers_removed=0)
 
 
