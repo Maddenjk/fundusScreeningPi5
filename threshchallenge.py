@@ -1,6 +1,6 @@
 import torch
 import timm
-from torchvision.models import mobilenet_v3_small, MobileNet_V3_Small_Weights, swin_v2_t, Swin_V2_T_Weights
+from torchvision.models import mobilenet_v3_small, MobileNet_V3_Small_Weights, swin_v2_t, Swin_V2_T_Weights, resnet50, ResNet50_Weights
 from torchvision.transforms import v2
 from torchvision import datasets
 from torch.utils.data import DataLoader
@@ -25,9 +25,9 @@ tprmob = [[],[],[],[],[]]
 roc_aucswi= [0,0,0,0,0]
 roc_aucmob = [0,0,0,0,0]
 
-def thresholdModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15, momentum = 0, run = 1, layers_removed= 0,
+def thresholdModel(op_type, model_type, epochs, batch_size, lr, timestampString, momentum = 0, run = 1, layers_removed= 0,
                isDistribution = False,
-               train_dist = .7, timestampString):
+               train_dist = .7):
     global max_Youden
     global max_thresh
     global max_sensitivity
@@ -58,9 +58,9 @@ def thresholdModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15
     correct_results = 0
     
     if isDistribution:
-        PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+timestampString+'.pth'
+        PATH = './'+timestampString+'modelRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+'.pth'
     else:
-        PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+timestampString+'.pth'
+        PATH = './'+timestampString+'modelRun'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+'.pth'
     if model_type == "mobilenet_v3_small":
         model  = mobilenet_v3_small(weights=MobileNet_V3_Small_Weights.DEFAULT)
         outputamount = 576
@@ -143,14 +143,8 @@ def thresholdModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15
             probability = torch.softmax(outputs, dim=1)
             probability_glaucoma = probability[:, 0]  
 
-            predicted = torch.where(probability_glaucoma >= threshold,
-                        torch.zeros_like(labels),
-                        torch.ones_like(labels))
-
             batch_image_count = len(images)
             image_count +=batch_image_count
-            correct_results += predicted.eq(labels.data.view_as(predicted)).cpu().sum()
-            preditems.extend(predicted.cpu().numpy())
             labelitems.extend(labels.cpu().numpy())
             predscores.extend(probability_glaucoma.detach().cpu().numpy())
 
@@ -173,7 +167,12 @@ def thresholdModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15
         print("sensitivity", sensitivity_at_specificity)
         print("specificity", actual_specificity)
         
-        with open("thresholds.txt", "a") as file:
+        if isDistribution:
+            filename = './'+timestampString+'modelRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+'thresholds.txt'
+        else:
+            filename = './'+timestampString+'modelRun'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+'thresholds.txt'
+        
+        with open(filename, "w") as file:
             print("Run ",run, file=file)
             print("Layers Removed", layers_removed, file=file)
             print(" ",file=file)
@@ -185,9 +184,24 @@ def thresholdModel(op_type, model_type, epochs, batch_size, lr, threshold = 0.15
 
 # max_Youden = -np.inf
 # max_thresh = -1
-# for run in range(1, 6): 
-#    thresholdModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, .5, run =run, layers_removed=0)
-# thresholdModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, .5, run =1, layers_removed=2)
-# thresholdModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, .5, run =1, layers_removed=0)
-thresholdModel("AdamW", "resnetv2_50x1_bit", 60, 32, 0.0001, .5, run =1, layers_removed=0)
-thresholdModel("AdamW", "swin_v2_t", 60, 32, 0.0001, .5, run =1, layers_removed=0)
+ 
+thresholdModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, run =1, layers_removed=0, timestampString="2026-10-31_16-43-05")
+thresholdModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, run =2, layers_removed=0, timestampString="2026-10-31_18-18-45")
+thresholdModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, run =3, layers_removed=0, timestampString="2026-10-31_19-54-04")
+thresholdModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, run =4, layers_removed=0, timestampString="2026-10-31_21-29-37")
+thresholdModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, run =5, layers_removed=0, timestampString="2026-10-31_23-05-12")
+thresholdModel("AdamW", "resnetv2_50x1_bit", 60, 32, 0.0001, run =1, layers_removed=0, timestampString="2026-11-01_17-31-02")
+thresholdModel("AdamW", "resnetv2_50x1_bit", 60, 32, 0.0001, run =2, layers_removed=0, timestampString="2026-11-02_05-18-55")
+thresholdModel("AdamW", "resnetv2_50x1_bit", 60, 32, 0.0001, run =3, layers_removed=0, timestampString="2026-11-02_17-07-22")
+thresholdModel("AdamW", "resnetv2_50x1_bit", 60, 32, 0.0001, run =4, layers_removed=0, timestampString="2026-11-03_05-01-24")
+thresholdModel("AdamW", "resnetv2_50x1_bit", 60, 32, 0.0001, run =5, layers_removed=0, timestampString="2026-11-03_16-59-53")
+thresholdModel("AdamW", "swin_v2_t", 60, 32, 0.0001, run =1, layers_removed=0, timestampString="2026-11-05_11-53-40")
+thresholdModel("AdamW", "swin_v2_t", 60, 32, 0.0001, run =2, layers_removed=0, timestampString="2026-11-06_02-38-09")
+thresholdModel("AdamW", "swin_v2_t", 60, 32, 0.0001, run =3, layers_removed=0, timestampString="2026-11-06_17-21-56")
+thresholdModel("AdamW", "swin_v2_t", 60, 32, 0.0001, run =4, layers_removed=0, timestampString="2026-11-07_08-05-27")
+thresholdModel("AdamW", "swin_v2_t", 60, 32, 0.0001, run =5, layers_removed=0, timestampString="2026-11-07_22-51-13")
+thresholdModel("AdamW", "resnet50", 60, 32, 0.0001, run =1, layers_removed=0, timestampString="2026-11-08_18-04-17")
+thresholdModel("AdamW", "resnet50", 60, 32, 0.0001, run =2, layers_removed=0, timestampString="2026-11-09_06-06-25")
+thresholdModel("AdamW", "resnet50", 60, 32, 0.0001, run =3, layers_removed=0, timestampString="2026-11-09_18-09-01")
+thresholdModel("AdamW", "resnet50", 60, 32, 0.0001, run =4, layers_removed=0, timestampString="2026-11-10_06-13-40")
+thresholdModel("AdamW", "resnet50", 60, 32, 0.0001, run =5, layers_removed=0, timestampString="2026-11-10_18-20-51")

@@ -30,17 +30,20 @@ class CodeMonitor():
         self.running = False
         self.parent_thread = parent_thread
         pid = os.getpid()
-        timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        self.perf_proc = subprocess.Popen(["perf","stat","-I","60000","-p",str(pid),"-d","-x",",","-o", f"{timestamp}perfstats.txt"])
+        self.start_timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        self.perf_proc = subprocess.Popen(["perf","stat","-I","60000","-p",str(pid),"-d","-x",",","-o", f"{self.start_timestamp}perfstats.txt"])
+        self.epoch = 0
+        with open(f"./{self.start_timestamp}{self.file_name}", "w") as file:
+            print("Timestamp, epoch, temp,cpu %,rss",file = file)
         
-        with open(file_name, "w") as file:
-            print("Timestamp,temp,core_volt,cpu %,rss",file = file)
-            
+        with open(f"./{self.start_timestamp}Power.csv", "w") as file:
+            print("Timestamp, epoch, power info",file = file)
     
     def get_output(self, command, args):
         return subprocess.check_output([command, args]).decode("utf-8")
     
-    
+    def set_epoch(self, epoch):
+        self.epoch = epoch
     
     def monitor(self):
         while self.running:
@@ -49,17 +52,14 @@ class CodeMonitor():
             # vcgenmd
             temp = self.get_output("vcgencmd", "measure_temp")
             temp = temp.replace("temp=", "").replace("'C\n", "")
-            core_volt = self.get_output("vcgencmd", "measure_volts core")
-            core_volt = core_volt.replace("volt=", "")
+            power = self.get_output("vcgencmd", "pmic_read_adc")
             cpu = process.cpu_percent(interval = 1)/4
             # Non-swapped physical memory             
             rss = process.memory_info().rss
-            with open(self.file_name, "a") as file:
-                print(f"{timestamp},{temp},{core_volt},{cpu},{rss}",file=file)
-#             with open(self.file_name, "a") as file:
-#                 PATH = Path(f"/proc/self/task/{self.parent_thread}/status")
-#                 statm = PATH.read_text()
-#                 print(statm, file = file)
+            with open(f"./{self.start_timestamp}{self.file_name}", "a") as file:
+                print(f"{timestamp},{self.epoch},{temp},{cpu},{rss}",file=file)
+            with open(f"./{self.start_timestamp}Power.csv", "a") as file:
+                print(f"{timestamp},{self.epoch},{power}",file=file)
             time.sleep(self.interval)
     def start(self):
         self.running  = True
@@ -86,12 +86,11 @@ def trainModel(op_type,
                run = 1,
                layers_removed = 0,
                isDistribution = False,
-               train_dist = .7,
-               timestampString = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")):
+               train_dist = .7):
     monitor_running = False
-
+    timestampString = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     try:
-        with open("trainingResults.txt", "a") as file:
+        with open(f"{timestampString}trainingResults.txt", "w") as file:
             print("run" + str(run), file=file)
             print("layers removed", layers_removed, file=file)
             current_datetime = datetime.now()
@@ -260,10 +259,11 @@ def trainModel(op_type,
         scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=TMax, eta_min=5e-6)
         start_time = perf_counter()
         if isDistribution:
-            monitor_file_name = './'+timestampString+'MonitorRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+timestampString+'.csv'
+            monitor_file_name = 'MonitorRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+'.csv'
         else:
-            monitor_file_name = './'+timestampString+'MonitorRun'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+timestampString+'.csv'
+            monitor_file_name = 'MonitorRun'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+'.csv'
 
+        print("Monitor Starting")
         main_thread =threading.get_native_id()
         monitor = CodeMonitor(60,monitor_file_name, main_thread)
         monitor_running = True
@@ -292,9 +292,9 @@ def trainModel(op_type,
         min_valid_loss= np.inf
         extra_time = 0
         if isDistribution:
-            PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+timestampString+'.pth'
+            PATH = './'+timestampString+'modelRun'+str(run)+"remove"+str(layers_removed)+"traindist"+str(train_dist)+model_type+str(lr)+'.pth'
         else:
-            PATH = './modelRun'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+timestampString+'.pth'
+            PATH = './'+timestampString+'modelRun'+str(run)+"remove"+str(layers_removed)+model_type+str(lr)+'.pth'
 
         for epoch in range(epochs):
                 preditems =[]
@@ -385,7 +385,7 @@ def trainModel(op_type,
                     torch.save(model.state_dict(), PATH)
      
 
-
+                monitor.set_epoch(epoch+1)
         end_time = perf_counter()
         monitor_running = False
         monitor.stop()
@@ -415,7 +415,7 @@ def trainModel(op_type,
 
         print("AUC", roc_auc)
 
-        with open("trainingResults.txt", "a") as file:
+        with open(f"{timestampString}trainingResults.txt", "a") as file:
             print(" ",file=file)
             print("threshold", threshold, file=file)
             if isDistribution:
@@ -458,8 +458,8 @@ def trainModel(op_type,
             monitor.stop()
 
 # Best model
-for run in range(2, 6):
-    trainModel("AdamW", "mobilenet_v3_small", 60, 32, 0.0001, .5, weight_decay=0.01, run =run, layers_removed=0)
+for run in range(1, 6):
+    trainModel("AdamW", "resnet50", 60, 32, 0.0001, .5, weight_decay=0.01, run =run, layers_removed=0)
 
 
 

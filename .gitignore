@@ -20,4 +20,4 @@ pyvenv.cfg
 *.png
 *.txt
 *.csv
-*.pth
+*swin*
